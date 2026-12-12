@@ -176,6 +176,7 @@ export default function UserProfile() {
           }
           const response = await profileService.getProfile(token);
           const currentProfile = getProfileRecord(response);
+
           if (isCurrent) {
             setProfile(currentProfile);
             setAvatarFailed(false);
@@ -449,7 +450,7 @@ export default function UserProfile() {
                   <Text style={styles.editButtonText}>Edit details</Text>
                 </Pressable>
               </View>
-              <Text style={styles.name}>{name || 'Food rescue member'}</Text>
+              <Text style={styles.name}>{name}</Text>
               <Text style={styles.email}>{email || 'Email not provided'}</Text>
               <View style={styles.memberRow}>
                 <MaterialDesignIcons

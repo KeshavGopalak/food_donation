@@ -96,6 +96,24 @@ export function getDonationOwner(profile: unknown): DonationOwner {
 }
 
 export const donationService = {
+  getNearbyRequests: (token: string): Promise<unknown> =>
+    requestJson('/api/donations/nearby', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }),
+
+  acceptNearbyRequest: (token: string, donationId: string): Promise<unknown> =>
+    requestJson(`/api/donations/${encodeURIComponent(donationId)}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ status: 'Pending Pickup' }),
+    }),
+
   getDonationsByDonor: (token: string, donorId: string): Promise<unknown> =>
     requestJson(`/api/donations/donor/${encodeURIComponent(donorId)}`, {
       method: 'GET',
@@ -115,6 +133,10 @@ export const donationService = {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ ...donation, ...owner }),
+      body: JSON.stringify({
+        ...donation,
+        quantity: String(donation.quantity),
+        ...owner,
+      }),
     }),
 };

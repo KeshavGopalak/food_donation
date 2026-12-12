@@ -17,15 +17,26 @@ import { RootStackParamList } from '../../../navigation/types';
 import { UserDonationStyles as styles } from '../../../styles/UserDonationStyles';
 import { useDonation } from '../../../tanstack/hooks/useDonation';
 
-type FoodType = 'Bakery & Bread' | 'Prepared Food' | 'Produce';
-type Navigation = NativeStackNavigationProp<
-  RootStackParamList,
-  'UserDonation'
->;
+type FoodType =
+  | 'Bakery'
+  | 'Produce'
+  | 'Dairy'
+  | 'Cooked Meals'
+  | 'Beverages'
+  | 'Other';
+const FOOD_TYPES: { label: string; value: FoodType }[] = [
+  { label: 'Bakery & Bread', value: 'Bakery' },
+  { label: 'Produce', value: 'Produce' },
+  { label: 'Dairy', value: 'Dairy' },
+  { label: 'Prepared Food', value: 'Cooked Meals' },
+  { label: 'Beverages', value: 'Beverages' },
+  { label: 'Other', value: 'Other' },
+];
+type Navigation = NativeStackNavigationProp<RootStackParamList, 'UserDonation'>;
 
 export default function UserDonation() {
   const navigation = useNavigation<Navigation>();
-  const [foodType, setFoodType] = useState<FoodType>('Bakery & Bread');
+  const [foodType, setFoodType] = useState<FoodType>('Bakery');
   const [itemName, setItemName] = useState('');
   const [quantity, setQuantity] = useState('');
   const [expiryWindow, setExpiryWindow] = useState('');
@@ -36,7 +47,7 @@ export default function UserDonation() {
   const donationMutation = useDonation();
 
   const handleClearForm = () => {
-    setFoodType('Bakery & Bread');
+    setFoodType('Bakery');
     setItemName('');
     setQuantity('');
     setExpiryWindow('');
@@ -118,9 +129,9 @@ export default function UserDonation() {
                   color="#B65C20"
                 />
 
-                  <Text style={styles.headerBadgeText}>
-                    LINKED TO YOUR ACCOUNT
-                  </Text>
+                <Text style={styles.headerBadgeText}>
+                  LINKED TO YOUR ACCOUNT
+                </Text>
               </View>
 
               <View style={styles.wasteTarget}>
@@ -215,7 +226,7 @@ export default function UserDonation() {
                     name={
                       foodType === 'Produce'
                         ? 'food-apple-outline'
-                        : foodType === 'Prepared Food'
+                        : foodType === 'Cooked Meals'
                         ? 'silverware-fork-knife'
                         : 'bread-slice-outline'
                     }
@@ -235,20 +246,18 @@ export default function UserDonation() {
 
               {showFoodTypes && (
                 <View style={styles.dropdown}>
-                  {(
-                    ['Bakery & Bread', 'Prepared Food', 'Produce'] as FoodType[]
-                  ).map(type => (
+                  {FOOD_TYPES.map(({ label, value }) => (
                     <TouchableOpacity
-                      key={type}
+                      key={value}
                       style={styles.dropdownItem}
                       onPress={() => {
-                        setFoodType(type);
+                        setFoodType(value);
                         setShowFoodTypes(false);
                       }}
                     >
-                      <Text style={styles.dropdownText}>{type}</Text>
+                      <Text style={styles.dropdownText}>{label}</Text>
 
-                      {foodType === type && (
+                      {foodType === value && (
                         <MaterialDesignIcons
                           name="check"
                           size={15}
@@ -433,11 +442,7 @@ export default function UserDonation() {
           </View>
 
           <View style={styles.trackingNote}>
-            <MaterialDesignIcons
-              name="heart-pulse"
-              size={21}
-              color="#26734D"
-            />
+            <MaterialDesignIcons name="heart-pulse" size={21} color="#26734D" />
             <View style={styles.trackingNoteCopy}>
               <Text style={styles.trackingNoteTitle}>
                 Your food stays connected to you.

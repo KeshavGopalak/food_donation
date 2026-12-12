@@ -15,6 +15,7 @@ import { RootStackParamList } from '../../../navigation/types';
 import { useLogin } from '../../../tanstack/hooks/useLogin';
 import { useAuth } from '../../../tanstack/auth/AuthContext';
 import {
+  getAccountRole,
   getVolunteerReviewState,
   getAuthToken,
 } from '../../../tanstack/services/authServices';
@@ -51,12 +52,30 @@ export default function Login() {
         return;
       }
 
+      const loginRole = getAccountRole(loginResponse);
+      const loginReviewState = getVolunteerReviewState(loginResponse);
+      if (loginRole === 'volunteer' && loginReviewState === 'approved') {
+        await setToken(token);
+        navigation.replace('VolunteerDashboard');
+        return;
+      }
+      if (loginRole === 'volunteer' && loginReviewState === 'pending') {
+        await setToken(token);
+        navigation.replace('AccountPending');
+        return;
+      }
+      if (loginRole === 'donor') {
+        await setToken(token);
+        navigation.replace('UserDashboard');
+        return;
+      }
+
       await setToken(token);
       let profile: unknown;
       try {
         profile = await profileService.getProfile(token);
       } catch (error) {
-        if (getVolunteerReviewState(loginResponse) === 'pending') {
+        if (loginRole === 'volunteer') {
           navigation.replace('AccountPending');
           return;
         }
@@ -64,10 +83,17 @@ export default function Login() {
         throw error;
       }
 
-      if (
-        getVolunteerReviewState(loginResponse) === 'pending' ||
-        getVolunteerReviewState(profile) === 'pending'
-      ) {
+      const profileRole = getAccountRole(profile);
+      if (profileRole === 'volunteer') {
+        navigation.replace(
+          getVolunteerReviewState(profile) === 'approved'
+            ? 'VolunteerDashboard'
+            : 'AccountPending',
+        );
+        return;
+      }
+
+      if (getVolunteerReviewState(loginResponse) === 'pending') {
         navigation.replace('AccountPending');
         return;
       }

@@ -16,6 +16,7 @@ import { RootStackParamList } from '../../../navigation/types';
 import { useAuth } from '../../../tanstack/auth/AuthContext';
 import {
   authService,
+  getAccountRole,
   getAuthToken,
   getVolunteerReviewState,
 } from '../../../tanstack/services/authServices';
@@ -77,11 +78,15 @@ export default function Register() {
         throw error;
       }
 
+      const profileRole = getAccountRole(profile);
       if (
         getVolunteerReviewState(registrationResponse) === 'pending' ||
-        getVolunteerReviewState(profile) === 'pending'
+        (profileRole === 'volunteer' &&
+          getVolunteerReviewState(profile) !== 'approved')
       ) {
         navigation.replace('AccountPending');
+      } else if (profileRole === 'volunteer') {
+        navigation.replace('VolunteerDashboard');
       } else {
         navigation.replace('UserDashboard');
       }

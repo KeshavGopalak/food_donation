@@ -4,6 +4,8 @@ export type RootStackParamList = {
   Register: undefined;
   AccountPending: undefined;
   UserDashboard: undefined;
+  VolunteerDashboard: undefined;
+  VolunteerRequests: undefined;
   UserDonation: undefined;
   UserProfile: undefined;
 };
