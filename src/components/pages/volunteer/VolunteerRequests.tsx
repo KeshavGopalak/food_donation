@@ -1,4 +1,10 @@
-import React, { useCallback, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -10,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import MapView, { Marker, Region, UrlTile } from 'react-native-maps';
 import MaterialDesignIcons from '@react-native-vector-icons/material-design-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -27,14 +34,67 @@ type Navigation = NativeStackNavigationProp<
   'VolunteerRequests'
 >;
 
+type MapMarker = {
+  id: string;
+  lat: number;
+  lng: number;
+  title: string;
+  location: string;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function getMapMarkers(requests: VolunteerRequest[]): MapMarker[] {
+  return requests.flatMap((request, index) => {
+    const coordinates = request.pickupCoordinates;
+    if (!isRecord(coordinates)) {
+      return [];
+    }
+    const lat = coordinates.lat;
+    const lng = coordinates.lng;
+    const id =
+      getRequestString(request, ['_id', 'id', 'donationId', 'requestId']) ??
+      `request-${index}`;
+    const title =
+      getRequestString(request, ['itemName', 'foodType', 'title']) ??
+      'Food pickup';
+    const location =
+      getRequestString(request, ['pickupLocation', 'location']) ??
+      'Pickup location not provided';
+    return typeof lat === 'number' &&
+      typeof lng === 'number' &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng)
+      ? [{ id, lat, lng, title, location }]
+      : [];
+  });
+}
+
 export default function VolunteerRequests() {
   const navigation = useNavigation<Navigation>();
-  const { token } = useAuth();
+  const { token, role, isReady } = useAuth();
   const [requests, setRequests] = useState<VolunteerRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [requestPage, setRequestPage] = useState(1);
   const [errorMessage, setErrorMessage] = useState('');
+  const [mapLoading, setMapLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const mapRef = useRef<MapView>(null);
+
+  useEffect(() => {
+    if (isReady && role !== 'volunteer') {
+      navigation.replace(
+        role === 'donor'
+          ? 'UserDashboard'
+          : role === 'admin'
+          ? 'AdminDashboard'
+          : 'Login',
+      );
+    }
+  }, [isReady, navigation, role]);
 
   const loadRequests = useCallback(async () => {
     if (!token) {
@@ -47,8 +107,17 @@ export default function VolunteerRequests() {
 
     setErrorMessage('');
     try {
-      const response = await donationService.getNearbyRequests(token);
-      setRequests(getVolunteerRequests(response));
+      const response = await donationService.getAllDonations(token);
+      const allRequests = getVolunteerRequests(response);
+      setRequests(
+        allRequests.filter(request => {
+          const status = getRequestString(request, [
+            'status',
+            'donationStatus',
+          ])?.toLowerCase();
+          return status === 'verified' || status === 'pending pickup';
+        }),
+      );
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -93,14 +162,7 @@ export default function VolunteerRequests() {
     setAcceptingId(requestId);
     try {
       await donationService.acceptNearbyRequest(token, requestId);
-      setRequests(current =>
-        current.map(item =>
-          getRequestString(item, ['_id', 'id', 'donationId', 'requestId']) ===
-          requestId
-            ? { ...item, status: 'Pending Pickup' }
-            : item,
-        ),
-      );
+      await loadRequests();
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -112,10 +174,113 @@ export default function VolunteerRequests() {
     }
   };
 
+  const handleComplete = async (request: VolunteerRequest) => {
+    const requestId = getRequestString(request, [
+      '_id',
+      'id',
+      'donationId',
+      'requestId',
+    ]);
+    if (!token || !requestId) {
+      setErrorMessage(
+        requestId
+          ? 'Sign in again before confirming delivery.'
+          : 'This request is missing its ID and cannot be completed.',
+      );
+      return;
+    }
+
+    setErrorMessage('');
+    setAcceptingId(requestId);
+    try {
+      await donationService.updateDonationStatus(
+        token,
+        requestId,
+        'Completed',
+      );
+      await loadRequests();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to confirm this delivery.',
+      );
+    } finally {
+      setAcceptingId(null);
+    }
+  };
+
   const hasPermissionError =
     errorMessage.toLowerCase().includes('access') ||
     errorMessage.toLowerCase().includes('permission') ||
     errorMessage.includes('(403)');
+  const mapMarkers = useMemo(() => getMapMarkers(requests), [requests]);
+  const requestPageCount = Math.max(
+    1,
+    Math.ceil(requests.length / 5),
+  );
+  const requestItems = requests.slice(
+    (requestPage - 1) * 5,
+    requestPage * 5,
+  );
+
+  useEffect(() => {
+    setRequestPage(page => Math.min(page, requestPageCount));
+  }, [requestPageCount]);
+  const selectedMarker =
+    mapMarkers.find(marker => marker.id === selectedId) ?? mapMarkers[0];
+  const initialRegion: Region = {
+    latitude: selectedMarker?.lat ?? 43.6532,
+    longitude: selectedMarker?.lng ?? -79.3832,
+    latitudeDelta: 0.22,
+    longitudeDelta: 0.22,
+  };
+
+  useEffect(() => {
+    if (!selectedId && mapMarkers.length > 0) {
+      setSelectedId(mapMarkers[0].id);
+    } else if (
+      selectedId &&
+      !mapMarkers.some(marker => marker.id === selectedId)
+    ) {
+      setSelectedId(mapMarkers[0]?.id ?? null);
+    }
+  }, [mapMarkers, selectedId]);
+
+  const selectRequest = (requestId: string) => {
+    setSelectedId(requestId);
+    const marker = mapMarkers.find(item => item.id === requestId);
+    if (marker) {
+      mapRef.current?.animateToRegion(
+        {
+          latitude: marker.lat,
+          longitude: marker.lng,
+          latitudeDelta: 0.08,
+          longitudeDelta: 0.08,
+        },
+        300,
+      );
+    }
+  };
+
+  const showAll = () => {
+    if (mapMarkers.length === 1) {
+      selectRequest(mapMarkers[0].id);
+      return;
+    }
+    if (mapMarkers.length > 1) {
+      mapRef.current?.fitToCoordinates(
+        mapMarkers.map(marker => ({
+          latitude: marker.lat,
+          longitude: marker.lng,
+        })),
+        {
+          edgePadding: { top: 55, right: 55, bottom: 55, left: 55 },
+          animated: true,
+        },
+      );
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -186,11 +351,91 @@ export default function VolunteerRequests() {
                   }`}
             </Text>
           </View>
+
           <MaterialDesignIcons
             name="map-marker-radius-outline"
             size={22}
             color="#00805A"
           />
+        </View>
+
+        <View style={styles.mapCard}>
+          <View style={styles.mapHeader}>
+            <View>
+              <Text style={styles.mapTitle}>Pickup map</Text>
+              <Text style={styles.mapSubtitle}>
+                {mapMarkers.length
+                  ? `${mapMarkers.length} pickup ${
+                      mapMarkers.length === 1 ? 'location' : 'locations'
+                    }`
+                  : 'Map centered on Toronto'}
+              </Text>
+            </View>
+            <MaterialDesignIcons
+              name="map-marker-radius-outline"
+              size={22}
+              color="#00805A"
+            />
+          </View>
+          <View style={styles.mapContainer}>
+            {mapLoading ? (
+              <View style={styles.mapLoading}>
+                <ActivityIndicator size="small" color="#00805A" />
+              </View>
+            ) : null}
+            <MapView
+              ref={mapRef}
+              style={styles.map}
+              initialRegion={initialRegion}
+              mapType="none"
+              showsCompass
+              showsScale
+              onMapReady={() => setMapLoading(false)}
+            >
+              <UrlTile
+                urlTemplate="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                maximumZ={19}
+                flipY={false}
+              />
+              {mapMarkers.map(marker => (
+                <Marker
+                  key={marker.id}
+                  coordinate={{
+                    latitude: marker.lat,
+                    longitude: marker.lng,
+                  }}
+                  pinColor={
+                    selectedId === marker.id ? '#B65C20' : '#26734D'
+                  }
+                  title={marker.title}
+                  description={marker.location}
+                  onPress={() => selectRequest(marker.id)}
+                />
+              ))}
+            </MapView>
+            <Text style={styles.mapAttribution}>
+              © OpenStreetMap contributors
+            </Text>
+          </View>
+          {selectedMarker ? (
+            <View style={styles.selectedDetails}>
+              <Text style={styles.selectedTitle}>{selectedMarker.title}</Text>
+              <Text style={styles.selectedLocation}>
+                {selectedMarker.location}
+              </Text>
+            </View>
+          ) : null}
+          <Pressable
+            style={[
+              styles.showAllButton,
+              mapMarkers.length === 0 && styles.showAllButtonDisabled,
+            ]}
+            disabled={mapMarkers.length === 0}
+            onPress={showAll}
+            accessibilityRole="button"
+          >
+            <Text style={styles.showAllButtonText}>Show all donations</Text>
+          </Pressable>
         </View>
 
         {errorMessage ? (
@@ -235,7 +480,7 @@ export default function VolunteerRequests() {
           </View>
         ) : null}
 
-        {requests.map((request, index) => {
+        {requestItems.map((request, index) => {
           const requestId = getRequestString(request, [
             '_id',
             'id',
@@ -249,9 +494,47 @@ export default function VolunteerRequests() {
               index={index}
               onAccept={() => handleAccept(request)}
               isAccepting={acceptingId === requestId}
+              isSelected={selectedId === requestId}
+              onSelect={() => requestId && selectRequest(requestId)}
+              onComplete={() => handleComplete(request)}
             />
           );
         })}
+
+        {requestPageCount > 1 ? (
+          <View style={styles.pagination}>
+            <Pressable
+              style={[
+                styles.pageButton,
+                requestPage === 1 && styles.pageButtonDisabled,
+              ]}
+              disabled={requestPage === 1}
+              onPress={() =>
+                setRequestPage(page => Math.max(1, page - 1))
+              }
+            >
+              <Text style={styles.pageButtonText}>Previous</Text>
+            </Pressable>
+            <Text style={styles.pageLabel}>
+              Page {requestPage} of {requestPageCount}
+            </Text>
+            <Pressable
+              style={[
+                styles.pageButton,
+                requestPage === requestPageCount &&
+                  styles.pageButtonDisabled,
+              ]}
+              disabled={requestPage === requestPageCount}
+              onPress={() =>
+                setRequestPage(page =>
+                  Math.min(requestPageCount, page + 1),
+                )
+              }
+            >
+              <Text style={styles.pageButtonText}>Next</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {!loading && requests.length === 0 && !errorMessage ? (
           <View style={styles.emptyCard}>
@@ -333,6 +616,119 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#E9EDEC',
+  },
+  mapCard: {
+    marginBottom: 12,
+    padding: 13,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EEF1F2',
+  },
+  pagination: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  pageButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 9,
+    backgroundColor: '#E2EDDF',
+  },
+  pageButtonDisabled: {
+    opacity: 0.45,
+  },
+  pageButtonText: {
+    color: '#26734D',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  pageLabel: {
+    color: '#69766E',
+    fontSize: 11,
+  },
+  mapHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 11,
+  },
+  mapTitle: {
+    color: '#293430',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  mapSubtitle: {
+    color: '#727C79',
+    fontSize: 10,
+    marginTop: 3,
+  },
+  mapContainer: {
+    height: 250,
+    overflow: 'hidden',
+    borderRadius: 10,
+    backgroundColor: '#E9EEE9',
+  },
+  map: {
+    flex: 1,
+    backgroundColor: '#E9EEE9',
+  },
+  mapLoading: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  mapAttribution: {
+    position: 'absolute',
+    right: 6,
+    bottom: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.86)',
+    color: '#68736F',
+    fontSize: 8,
+  },
+  selectedDetails: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 9,
+    backgroundColor: '#F7F5EF',
+  },
+  selectedTitle: {
+    color: '#293430',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  selectedLocation: {
+    color: '#68736F',
+    fontSize: 10,
+    lineHeight: 15,
+    marginTop: 3,
+  },
+  showAllButton: {
+    height: 38,
+    marginTop: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E0F5EC',
+  },
+  showAllButtonDisabled: {
+    opacity: 0.5,
+  },
+  showAllButtonText: {
+    color: '#007B54',
+    fontSize: 11,
+    fontWeight: '800',
   },
   pageTab: {
     minHeight: 38,

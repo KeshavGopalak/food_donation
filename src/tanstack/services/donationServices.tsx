@@ -6,112 +6,90 @@ export type DonationInput = {
   quantity: number;
   expiryWindow: string;
   pickupLocation: string;
-  photoUrl?: string;
+  photoUrl?: string | null;
   description?: string;
 };
 
-export type DonationOwner = {
-  donorId: string;
-  donorName: string;
-  donorEmail: string;
+export type DonationStatus =
+  | 'Verified'
+  | 'Pending Pickup'
+  | 'Completed'
+  | 'Expired';
+
+export type PickupCoordinates = {
+  lat: number;
+  lng: number;
+};
+
+export type LocationSuggestion = {
+  label: string;
+  lat: number;
+  lng: number;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function getProfileRecords(profile: unknown): Record<string, unknown>[] {
-  const records: Record<string, unknown>[] = [];
-  const queue: unknown[] = [profile];
-  const visited = new Set<object>();
+export function getLocationSuggestions(
+  response: unknown,
+): LocationSuggestion[] {
+  const candidates = Array.isArray(response)
+    ? response
+    : isRecord(response) && Array.isArray(response.locations)
+    ? response.locations
+    : [];
 
-  while (queue.length) {
-    const current = queue.shift();
-    if (Array.isArray(current)) {
-      queue.push(...current);
-    } else if (isRecord(current) && !visited.has(current)) {
-      visited.add(current);
-      records.push(current);
-      for (const key of ['data', 'user', 'profile', 'account']) {
-        if (current[key] !== undefined) {
-          queue.push(current[key]);
-        }
-      }
+  return candidates.flatMap(value => {
+    if (!isRecord(value)) {
+      return [];
     }
-  }
-
-  return records;
+    const label = value.label;
+    const lat = value.lat;
+    const lng = value.lng;
+    return typeof label === 'string' &&
+      label.trim() &&
+      typeof lat === 'number' &&
+      Number.isFinite(lat) &&
+      typeof lng === 'number' &&
+      Number.isFinite(lng)
+      ? [{ label: label.trim(), lat, lng }]
+      : [];
+  });
 }
 
-function findProfileString(
-  records: Record<string, unknown>[],
-  fields: string[],
-): string | undefined {
-  for (const record of records) {
-    for (const field of fields) {
-      const value = Object.entries(record).find(
-        ([key]) => key.toLowerCase() === field.toLowerCase(),
-      )?.[1];
-      if (typeof value === 'string' && value.trim()) {
-        return value.trim();
-      }
-    }
-  }
-
-  return undefined;
-}
-
-function findProfileId(records: Record<string, unknown>[]): string | undefined {
-  const fields = ['_id', 'id', 'userId', 'donorId'];
-  for (const record of records) {
-    const value = Object.entries(record).find(([key]) =>
-      fields.some(field => key.toLowerCase() === field.toLowerCase()),
-    )?.[1];
-    if (typeof value === 'string' && value.trim()) {
-      return value.trim();
-    }
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      return String(value);
-    }
-  }
-  return undefined;
-}
-
-export function getDonationOwner(profile: unknown): DonationOwner {
-  const records = getProfileRecords(profile);
-  const donorId = findProfileId(records);
-  const donorName = findProfileString(records, [
-    'name',
-    'fullName',
-    'organizationName',
-  ]);
-  const donorEmail = findProfileString(records, ['email']);
-
-  if (!donorId || !donorName || !donorEmail) {
-    throw new Error(
-      'Your profile is missing donor details. Refresh your profile and try again.',
-    );
-  }
-
-  return { donorId, donorName, donorEmail };
+function updateDonationStatus(
+  token: string,
+  donationId: string,
+  status: DonationStatus,
+): Promise<unknown> {
+  return requestJson(`/api/donations/${encodeURIComponent(donationId)}/status`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ status }),
+  });
 }
 
 export const donationService = {
-  getNearbyRequests: (token: string): Promise<unknown> =>
+  getNearbyRequests: (token?: string): Promise<unknown> =>
     requestJson('/api/donations/nearby', {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }),
+
+  acceptNearbyRequest: (token: string, donationId: string): Promise<unknown> =>
+    updateDonationStatus(token, donationId, 'Pending Pickup'),
+
+  updateDonationStatus,
+
+  getAllDonations: (token: string): Promise<unknown> =>
+    requestJson('/api/donations/all', {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
       },
-    }),
-
-  acceptNearbyRequest: (token: string, donationId: string): Promise<unknown> =>
-    requestJson(`/api/donations/${encodeURIComponent(donationId)}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ status: 'Pending Pickup' }),
     }),
 
   getDonationsByDonor: (token: string, donorId: string): Promise<unknown> =>
@@ -125,7 +103,6 @@ export const donationService = {
   postDonation: (
     token: string,
     donation: DonationInput,
-    owner: DonationOwner,
   ): Promise<unknown> =>
     requestJson('/api/donations/create', {
       method: 'POST',
@@ -136,7 +113,18 @@ export const donationService = {
       body: JSON.stringify({
         ...donation,
         quantity: String(donation.quantity),
-        ...owner,
       }),
     }),
+
+  suggestLocations: (
+    query: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> =>
+    requestJson(
+      `/api/donations/locations/suggest?q=${encodeURIComponent(query)}`,
+      {
+        method: 'GET',
+        signal,
+      },
+    ),
 };

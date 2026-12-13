@@ -17,6 +17,7 @@ import { useAuth } from '../../../tanstack/auth/AuthContext';
 import {
   authService,
   getAccountRole,
+  getAuthUser,
   getAuthToken,
   getVolunteerReviewState,
 } from '../../../tanstack/services/authServices';
@@ -65,7 +66,12 @@ export default function Register() {
         return;
       }
 
-      await setToken(token);
+      const registrationRole = getAccountRole(registrationResponse);
+      await setToken(
+        token,
+        registrationRole,
+        getAuthUser(registrationResponse),
+      );
       let profile: unknown;
       try {
         profile = await profileService.getProfile(token);
@@ -79,6 +85,7 @@ export default function Register() {
       }
 
       const profileRole = getAccountRole(profile);
+      await setToken(token, profileRole, getAuthUser(profile));
       if (
         getVolunteerReviewState(registrationResponse) === 'pending' ||
         (profileRole === 'volunteer' &&

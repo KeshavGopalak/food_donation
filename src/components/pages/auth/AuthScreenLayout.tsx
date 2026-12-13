@@ -15,7 +15,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../../navigation/types';
 
 type Props = {
-  activePage: 'Login' | 'Register';
+  activePage: 'Login' | 'Register' | 'AccountPending';
   children: ReactNode;
 };
 

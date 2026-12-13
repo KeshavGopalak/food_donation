@@ -8,4 +8,5 @@ export type RootStackParamList = {
   VolunteerRequests: undefined;
   UserDonation: undefined;
   UserProfile: undefined;
+  AdminDashboard: undefined;
 };

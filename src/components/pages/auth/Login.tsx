@@ -16,6 +16,7 @@ import { useLogin } from '../../../tanstack/hooks/useLogin';
 import { useAuth } from '../../../tanstack/auth/AuthContext';
 import {
   getAccountRole,
+  getAuthUser,
   getVolunteerReviewState,
   getAuthToken,
 } from '../../../tanstack/services/authServices';
@@ -54,23 +55,29 @@ export default function Login() {
 
       const loginRole = getAccountRole(loginResponse);
       const loginReviewState = getVolunteerReviewState(loginResponse);
+      const loginUser = getAuthUser(loginResponse);
       if (loginRole === 'volunteer' && loginReviewState === 'approved') {
-        await setToken(token);
+        await setToken(token, loginRole, loginUser, rememberMe);
         navigation.replace('VolunteerDashboard');
         return;
       }
       if (loginRole === 'volunteer' && loginReviewState === 'pending') {
-        await setToken(token);
+        await setToken(token, loginRole, loginUser, rememberMe);
         navigation.replace('AccountPending');
         return;
       }
       if (loginRole === 'donor') {
-        await setToken(token);
+        await setToken(token, loginRole, loginUser, rememberMe);
         navigation.replace('UserDashboard');
         return;
       }
+      if (loginRole === 'admin') {
+        await setToken(token, loginRole, loginUser, rememberMe);
+        navigation.replace('AdminDashboard');
+        return;
+      }
 
-      await setToken(token);
+      await setToken(token, loginRole, loginUser, rememberMe);
       let profile: unknown;
       try {
         profile = await profileService.getProfile(token);
@@ -84,12 +91,18 @@ export default function Login() {
       }
 
       const profileRole = getAccountRole(profile);
+      const profileUser = getAuthUser(profile);
+      await setToken(token, profileRole, profileUser, rememberMe);
       if (profileRole === 'volunteer') {
         navigation.replace(
           getVolunteerReviewState(profile) === 'approved'
             ? 'VolunteerDashboard'
             : 'AccountPending',
         );
+        return;
+      }
+      if (profileRole === 'admin') {
+        navigation.replace('AdminDashboard');
         return;
       }
 

@@ -344,6 +344,21 @@ export const UserProfileStyles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  logoutButton: {
+    minHeight: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E4E2D9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 10,
+    backgroundColor: '#FFFEFB',
+  },
+  logoutButtonText: {
+    color: '#26734D',
+    fontSize: 14,
+    fontWeight: '700',
+  },
   modalBackdrop: {
     flex: 1,
     justifyContent: 'center',

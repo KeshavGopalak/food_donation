@@ -1,5 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   ActivityIndicator,
   Pressable,
   RefreshControl,
@@ -130,20 +131,12 @@ function getDonations(value: unknown): RecordValue[] {
 
 function getDonationStatus(donation: RecordValue): string {
   const status = findString([donation], ['status', 'donationStatus']);
-  return status ?? 'Posted';
+  return status ?? 'Status unavailable';
 }
 
 function isActiveDonation(donation: RecordValue): boolean {
   const status = getDonationStatus(donation).toLowerCase();
-  return ![
-    'delivered',
-    'complete',
-    'completed',
-    'cancelled',
-    'canceled',
-    'rejected',
-    'expired',
-  ].includes(status);
+  return ['available', 'verified', 'pending pickup'].includes(status);
 }
 
 function formatQuantity(donation: RecordValue): string | undefined {
@@ -218,15 +211,26 @@ function DonationCard({
   index: number;
 }) {
   const status = getDonationStatus(donation);
-  const isComplete = ['delivered', 'complete', 'completed'].includes(
-    status.toLowerCase(),
-  );
-  const isWaiting = ['pending', 'posted', 'awaiting pickup'].includes(
-    status.toLowerCase(),
-  );
-  const progress = isComplete ? 1 : isWaiting ? 0.28 : 0.72;
-  const tint = isWaiting ? '#F6E7B8' : '#E2EDDF';
-  const color = isWaiting ? '#8C6819' : '#26734D';
+  const normalizedStatus = status.toLowerCase();
+  const stage =
+    normalizedStatus === 'available'
+      ? 1
+      : normalizedStatus === 'verified'
+      ? 2
+      : normalizedStatus === 'pending pickup'
+      ? 3
+      : normalizedStatus === 'completed'
+      ? 4
+      : 0;
+  const isExpired = normalizedStatus === 'expired';
+  const isWaiting = normalizedStatus === 'available';
+  const progress = stage / 4;
+  const tint = isExpired
+    ? '#FCE9D6'
+    : isWaiting
+    ? '#F6E7B8'
+    : '#E2EDDF';
+  const color = isExpired ? '#A33D32' : isWaiting ? '#8C6819' : '#26734D';
 
   return (
     <View
@@ -265,27 +269,22 @@ function DonationCard({
         />
       </View>
       <View style={styles.progressLabels}>
-        <Text
-          style={[
-            styles.progressLabel,
-            progress >= 0.28 && styles.progressActive,
-          ]}
-        >
-          Posted
-        </Text>
-        <Text
-          style={[
-            styles.progressLabel,
-            progress >= 0.72 && styles.progressActive,
-          ]}
-        >
-          Matched
-        </Text>
-        <Text
-          style={[styles.progressLabel, progress >= 1 && styles.progressActive]}
-        >
-          Delivered
-        </Text>
+        {[
+          'Posted',
+          'Verified',
+          'Accepted',
+          'Delivered',
+        ].map((label, stageIndex) => (
+          <Text
+            key={label}
+            style={[
+              styles.progressLabel,
+              stage >= stageIndex + 1 && styles.progressActive,
+            ]}
+          >
+            {label}
+          </Text>
+        ))}
       </View>
       <View style={styles.donationFooter}>
         <Text style={styles.donationSubtext} numberOfLines={1}>
@@ -401,7 +400,7 @@ function SideNavigation({
 
 export default function UserDashboard() {
   const navigation = useNavigation<Navigation>();
-  const { token } = useAuth();
+  const { token, role, isReady, user } = useAuth();
   const { width } = useWindowDimensions();
   const wide = width >= 850;
   const narrow = width < 520;
@@ -409,6 +408,19 @@ export default function UserDashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [donationPage, setDonationPage] = useState(1);
+
+  useEffect(() => {
+    if (isReady && role !== 'donor') {
+      navigation.replace(
+        role === 'volunteer'
+          ? 'VolunteerDashboard'
+          : role === 'admin'
+          ? 'AdminDashboard'
+          : 'Login',
+      );
+    }
+  }, [isReady, navigation, role]);
 
   const loadDashboard = useCallback(async () => {
     if (!token) {
@@ -423,7 +435,7 @@ export default function UserDashboard() {
     try {
       const profileResponse = await profileService.getProfile(token);
       const profile = getProfileRecord(profileResponse);
-      const donorId = getDonorId(profileResponse);
+      const donorId = getDonorId(user) ?? getDonorId(profileResponse);
       if (!donorId) {
         throw new Error(
           'Your profile did not include a donor ID, so donation history cannot be loaded.',
@@ -447,7 +459,7 @@ export default function UserDashboard() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [token]);
+  }, [token, user]);
 
   useFocusEffect(
     useCallback(() => {
@@ -457,6 +469,17 @@ export default function UserDashboard() {
   );
 
   const donations = dashboard?.donations ?? EMPTY_DONATIONS;
+  const donationPageCount = Math.max(
+    1,
+    Math.ceil(donations.length / 5),
+  );
+  const donationItems = donations.slice(
+    (donationPage - 1) * 5,
+    donationPage * 5,
+  );
+  useEffect(() => {
+    setDonationPage(page => Math.min(page, donationPageCount));
+  }, [donationPageCount]);
   const activeDonations = useMemo(
     () => donations.filter(isActiveDonation),
     [donations],
@@ -480,8 +503,8 @@ export default function UserDashboard() {
   };
 
   const openDonations = () => navigation.navigate('UserDonation');
-  const openProfile = () => navigation.navigate('UserProfile');
-  const openHome = () => navigation.navigate('Home');
+  const openProfile = () => navigation.push('UserProfile');
+  const openHome = () => navigation.replace('UserDashboard');
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -535,7 +558,14 @@ export default function UserDashboard() {
                   <Text style={styles.searchText}>Search donations...</Text>
                 </View>
               ) : null}
-              <Pressable style={styles.notificationButton}>
+              <Pressable
+                style={styles.notificationButton}
+                accessibilityRole="button"
+                accessibilityLabel="Notifications"
+                onPress={() =>
+                  Alert.alert('Notifications', 'You have no new notifications.')
+                }
+              >
                 <MaterialDesignIcons
                   name="bell-outline"
                   size={20}
@@ -545,6 +575,7 @@ export default function UserDashboard() {
               <Pressable
                 style={styles.avatar}
                 onPress={openProfile}
+                hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Open profile"
               >
@@ -749,8 +780,7 @@ export default function UserDashboard() {
                       </Pressable>
                     </View>
                     {donations.length ? (
-                      donations
-                        .slice(0, 6)
+                      donationItems
                         .map((donation, index) => (
                           <DonationCard
                             key={getDonationIdentifier(donation, index)}
@@ -772,6 +802,40 @@ export default function UserDashboard() {
                         </Text>
                       </View>
                     )}
+                    {donationPageCount > 1 ? (
+                      <View style={styles.pagination}>
+                        <Pressable
+                          style={[
+                            styles.pageButton,
+                            donationPage === 1 && styles.pageButtonDisabled,
+                          ]}
+                          disabled={donationPage === 1}
+                          onPress={() =>
+                            setDonationPage(page => Math.max(1, page - 1))
+                          }
+                        >
+                          <Text style={styles.pageButtonText}>Previous</Text>
+                        </Pressable>
+                        <Text style={styles.pageLabel}>
+                          Page {donationPage} of {donationPageCount}
+                        </Text>
+                        <Pressable
+                          style={[
+                            styles.pageButton,
+                            donationPage === donationPageCount &&
+                              styles.pageButtonDisabled,
+                          ]}
+                          disabled={donationPage === donationPageCount}
+                          onPress={() =>
+                            setDonationPage(page =>
+                              Math.min(donationPageCount, page + 1),
+                            )
+                          }
+                        >
+                          <Text style={styles.pageButtonText}>Next</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
               </>
@@ -1321,6 +1385,30 @@ const styles = StyleSheet.create({
     borderTopColor: '#E8E5DC',
     marginTop: 11,
     paddingTop: 8,
+  },
+  pagination: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+  },
+  pageButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 9,
+    backgroundColor: '#E2EDDF',
+  },
+  pageButtonDisabled: {
+    opacity: 0.45,
+  },
+  pageButtonText: {
+    color: '#26734D',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  pageLabel: {
+    color: '#69766E',
+    fontSize: 11,
   },
   expiryText: {
     fontSize: 10,

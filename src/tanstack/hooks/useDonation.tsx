@@ -3,9 +3,7 @@ import { useAuth } from '../auth/AuthContext';
 import {
   donationService,
   DonationInput,
-  getDonationOwner,
 } from '../services/donationServices';
-import { profileService } from '../services/profileServices';
 
 export const useDonation = () => {
   const { token } = useAuth();
@@ -16,9 +14,7 @@ export const useDonation = () => {
         throw new Error('You must sign in before posting a donation.');
       }
 
-      const profile = await profileService.getProfile(token);
-      const owner = getDonationOwner(profile);
-      return donationService.postDonation(token, donation, owner);
+      return donationService.postDonation(token, donation);
     },
   });
 };
