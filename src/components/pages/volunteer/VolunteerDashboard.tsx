@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -56,11 +56,23 @@ function MetricCard({
 
 export default function VolunteerDashboard() {
   const navigation = useNavigation<Navigation>();
-  const { token } = useAuth();
+  const { token, role, isReady } = useAuth();
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (isReady && role !== 'volunteer') {
+      navigation.replace(
+        role === 'donor'
+          ? 'UserDashboard'
+          : role === 'admin'
+          ? 'AdminDashboard'
+          : 'Login',
+      );
+    }
+  }, [isReady, navigation, role]);
 
   const loadDashboard = useCallback(async () => {
     if (!token) {
@@ -121,11 +133,16 @@ export default function VolunteerDashboard() {
           <Text style={styles.brand}>Vitality Logistics</Text>
           <Text style={styles.brandCaption}>VOLUNTEER WORKSPACE</Text>
         </View>
-        <View style={styles.avatar}>
+        <Pressable
+          style={styles.avatar}
+          onPress={() => navigation.navigate('UserProfile')}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile"
+        >
           <Text style={styles.avatarText}>
             {String(profileName).charAt(0).toUpperCase()}
           </Text>
-        </View>
+        </Pressable>
       </View>
       <View style={styles.pageTabs}>
         <View style={[styles.pageTab, styles.pageTabActive]}>

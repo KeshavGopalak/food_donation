@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   Text,
   TextInput,
@@ -16,6 +17,17 @@ import MaterialDesignIcons from '@react-native-vector-icons/material-design-icon
 import { RootStackParamList } from '../../../navigation/types';
 import { UserDonationStyles as styles } from '../../../styles/UserDonationStyles';
 import { useDonation } from '../../../tanstack/hooks/useDonation';
+import { useAuth } from '../../../tanstack/auth/AuthContext';
+import {
+  donationService,
+  getLocationSuggestions,
+  LocationSuggestion,
+} from '../../../tanstack/services/donationServices';
+import VolunteerRequestCard, {
+  getRequestString,
+  getVolunteerRequests,
+  VolunteerRequest,
+} from '../volunteer/VolunteerRequestCard';
 
 type FoodType =
   | 'Bakery'
@@ -36,6 +48,7 @@ type Navigation = NativeStackNavigationProp<RootStackParamList, 'UserDonation'>;
 
 export default function UserDonation() {
   const navigation = useNavigation<Navigation>();
+  const { role, isReady } = useAuth();
   const [foodType, setFoodType] = useState<FoodType>('Bakery');
   const [itemName, setItemName] = useState('');
   const [quantity, setQuantity] = useState('');
@@ -43,8 +56,128 @@ export default function UserDonation() {
   const [pickupLocation, setPickupLocation] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
   const [description, setDescription] = useState('');
+  const [locationSuggestion, setLocationSuggestion] =
+    useState<LocationSuggestion | null>(null);
+  const [locationVerified, setLocationVerified] = useState(false);
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const [nearbyRequests, setNearbyRequests] = useState<VolunteerRequest[]>([]);
+  const [nearbyPage, setNearbyPage] = useState(1);
+  const [nearbyLoading, setNearbyLoading] = useState(true);
+  const [nearbyError, setNearbyError] = useState('');
   const [showFoodTypes, setShowFoodTypes] = useState(false);
   const donationMutation = useDonation();
+
+  useEffect(() => {
+    if (isReady && role !== 'donor') {
+      navigation.replace(
+        role === 'volunteer'
+          ? 'VolunteerDashboard'
+          : role === 'admin'
+          ? 'AdminDashboard'
+          : 'Login',
+      );
+    }
+  }, [isReady, navigation, role]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    setNearbyLoading(true);
+    setNearbyError('');
+    donationService
+      .getNearbyRequests()
+      .then(response => {
+        if (isCurrent) {
+          setNearbyRequests(getVolunteerRequests(response));
+        }
+      })
+      .catch(error => {
+        if (isCurrent) {
+          setNearbyError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load nearby verified donations.',
+          );
+        }
+      })
+      .finally(() => {
+        if (isCurrent) {
+          setNearbyLoading(false);
+        }
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const query = pickupLocation.trim();
+    setLocationSuggestion(null);
+    setLocationVerified(false);
+    setLocationError('');
+
+    if (query.length < 3) {
+      setLocationLoading(false);
+      return undefined;
+    }
+
+    setLocationLoading(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      donationService
+        .suggestLocations(query, controller.signal)
+        .then(response => {
+          const suggestions = getLocationSuggestions(response);
+          const topResult = suggestions[0];
+          if (!topResult) {
+            setLocationError('No real place was found for this location.');
+            return;
+          }
+          const normalizedInput = query.toLowerCase().replace(/\s+/g, ' ');
+          const normalizedLabel = topResult.label
+            .toLowerCase()
+            .replace(/\s+/g, ' ');
+          if (normalizedInput === normalizedLabel) {
+            setLocationVerified(true);
+          } else {
+            setLocationSuggestion(topResult);
+          }
+        })
+        .catch(error => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          setLocationError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to verify this location.',
+          );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setLocationLoading(false);
+          }
+        });
+    }, 450);
+
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [pickupLocation]);
+
+  const nearbyPageCount = Math.max(
+    1,
+    Math.ceil(nearbyRequests.length / 3),
+  );
+  const nearbyItems = nearbyRequests.slice(
+    (nearbyPage - 1) * 3,
+    nearbyPage * 3,
+  );
+
+  useEffect(() => {
+    setNearbyPage(page => Math.min(page, nearbyPageCount));
+  }, [nearbyPageCount]);
 
   const handleClearForm = () => {
     setFoodType('Bakery');
@@ -374,6 +507,31 @@ export default function UserDonation() {
                   accessibilityLabel="Pickup location"
                 />
               </View>
+              {locationLoading ? (
+                <Text style={styles.locationStatus}>
+                  Checking location...
+                </Text>
+              ) : null}
+              {locationVerified ? (
+                <Text style={styles.locationVerified}>Location verified.</Text>
+              ) : null}
+              {locationSuggestion ? (
+                <Pressable
+                  onPress={() => {
+                    setPickupLocation(locationSuggestion.label);
+                    setLocationSuggestion(null);
+                    setLocationVerified(true);
+                  }}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.locationSuggestion}>
+                    Did you mean: {locationSuggestion.label}?
+                  </Text>
+                </Pressable>
+              ) : null}
+              {locationError ? (
+                <Text style={styles.locationError}>{locationError}</Text>
+              ) : null}
             </View>
 
             <View style={styles.field}>
@@ -439,6 +597,71 @@ export default function UserDonation() {
             >
               <Text style={styles.clearButtonText}>Clear Form</Text>
             </TouchableOpacity>
+          </View>
+
+          <View style={styles.nearbySection}>
+            <Text style={styles.nearbyTitle}>Nearby verified donations</Text>
+            <Text style={styles.nearbySubtitle}>
+              Browse the latest verified pickups in your area.
+            </Text>
+            {nearbyLoading ? (
+              <Text style={styles.nearbyStatus}>Loading nearby donations...</Text>
+            ) : nearbyError ? (
+              <Text style={styles.nearbyError}>{nearbyError}</Text>
+            ) : nearbyItems.length > 0 ? (
+              nearbyItems.map((request, index) => (
+                <VolunteerRequestCard
+                  key={
+                    getRequestString(request, [
+                      '_id',
+                      'id',
+                      'donationId',
+                      'requestId',
+                    ]) ?? `nearby-${index}`
+                  }
+                  request={request}
+                  index={index}
+                />
+              ))
+            ) : (
+              <Text style={styles.nearbyStatus}>
+                No verified nearby donations are available.
+              </Text>
+            )}
+            {nearbyPageCount > 1 ? (
+              <View style={styles.nearbyPagination}>
+                <Pressable
+                  style={[
+                    styles.nearbyPageButton,
+                    nearbyPage === 1 && styles.nearbyPageButtonDisabled,
+                  ]}
+                  disabled={nearbyPage === 1}
+                  onPress={() =>
+                    setNearbyPage(page => Math.max(1, page - 1))
+                  }
+                >
+                  <Text style={styles.nearbyPageButtonText}>Previous</Text>
+                </Pressable>
+                <Text style={styles.nearbyPageLabel}>
+                  Page {nearbyPage} of {nearbyPageCount}
+                </Text>
+                <Pressable
+                  style={[
+                    styles.nearbyPageButton,
+                    nearbyPage === nearbyPageCount &&
+                      styles.nearbyPageButtonDisabled,
+                  ]}
+                  disabled={nearbyPage === nearbyPageCount}
+                  onPress={() =>
+                    setNearbyPage(page =>
+                      Math.min(nearbyPageCount, page + 1),
+                    )
+                  }
+                >
+                  <Text style={styles.nearbyPageButtonText}>Next</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.trackingNote}>

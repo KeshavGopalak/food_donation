@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -22,6 +23,7 @@ import {
   profileService,
 } from '../../../tanstack/services/profileServices';
 import { donationService } from '../../../tanstack/services/donationServices';
+import { getAccountRole } from '../../../tanstack/services/authServices';
 import { RootStackParamList } from '../../../navigation/types';
 import { UserProfileStyles as styles } from '../../../styles/UserProfileStyles';
 
@@ -108,7 +110,7 @@ function getDonationList(value: unknown): RecordValue[] {
 
 function getDonationStatus(donation: RecordValue): string {
   const status = getString(donation, ['status', 'donationStatus']);
-  return status || 'Posted';
+  return status || 'Status unavailable';
 }
 
 function getInitials(name: string): string {
@@ -143,7 +145,7 @@ function isValidValue(field: ProfileField, value: string): boolean {
 
 export default function UserProfile() {
   const navigation = useNavigation<Navigation>();
-  const { token } = useAuth();
+  const { token, role: authRole, user, logout } = useAuth();
   const [profile, setProfile] = useState<RecordValue | null>(null);
   const [donations, setDonations] = useState<RecordValue[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -182,40 +184,53 @@ export default function UserProfile() {
             setAvatarFailed(false);
           }
 
-          try {
-            const records = getRecords(response);
-            const donorId = records
-              .flatMap(record => Object.entries(record))
-              .find(([key, value]) => {
-                const normalizedKey = key.toLowerCase();
-                return (
-                  ['_id', 'id', 'userid', 'donorid'].includes(normalizedKey) &&
-                  (typeof value === 'string' || typeof value === 'number')
+          if (authRole === 'donor') {
+            try {
+              const records = getRecords(response);
+              const donorId =
+                records
+                  .flatMap(record => Object.entries(record))
+                  .find(([key, value]) => {
+                    const normalizedKey = key.toLowerCase();
+                    return (
+                      ['_id', 'id', 'userid', 'donorid'].includes(
+                        normalizedKey,
+                      ) &&
+                      (typeof value === 'string' ||
+                        typeof value === 'number')
+                    );
+                  })?.[1] ??
+                Object.entries(user ?? {}).find(([key, value]) =>
+                  ['_id', 'id', 'userid', 'donorid'].includes(
+                    key.toLowerCase(),
+                  ) &&
+                  (typeof value === 'string' || typeof value === 'number'),
+                )?.[1];
+              if (
+                donorId === undefined ||
+                donorId === null ||
+                !String(donorId).trim()
+              ) {
+                throw new Error(
+                  'Your profile does not include a donor ID, so donation history is unavailable.',
                 );
-              })?.[1];
-            if (
-              donorId === undefined ||
-              donorId === null ||
-              !String(donorId).trim()
-            ) {
-              throw new Error(
-                'Your profile does not include a donor ID, so donation history is unavailable.',
-              );
-            }
-            const donationResponse = await donationService.getDonationsByDonor(
-              token,
-              String(donorId),
-            );
-            if (isCurrent) {
-              setDonations(getDonationList(donationResponse));
-            }
-          } catch (error) {
-            if (isCurrent) {
-              setDonationError(
-                error instanceof Error
-                  ? error.message
-                  : 'Unable to load your donation history.',
-              );
+              }
+              const donationResponse =
+                await donationService.getDonationsByDonor(
+                  token,
+                  String(donorId),
+                );
+              if (isCurrent) {
+                setDonations(getDonationList(donationResponse));
+              }
+            } catch (error) {
+              if (isCurrent) {
+                setDonationError(
+                  error instanceof Error
+                    ? error.message
+                    : 'Unable to load your donation history.',
+                );
+              }
             }
           }
         } catch (error) {
@@ -237,7 +252,7 @@ export default function UserProfile() {
       return () => {
         isCurrent = false;
       };
-    }, [token]),
+    }, [authRole, token, user]),
   );
 
   useEffect(() => {
@@ -255,7 +270,7 @@ export default function UserProfile() {
   const avatar = profile
     ? getString(profile, ['avatar', 'profilePicture', 'avatarUrl', 'image'])
     : '';
-  const role = profile ? getString(profile, ['role']) : '';
+  const profileRole = profile ? getString(profile, ['role']) : '';
   const createdAt = profile
     ? getString(profile, ['createdAt', 'created_at', 'joinedAt'])
     : '';
@@ -304,14 +319,59 @@ export default function UserProfile() {
     setCooldownSeconds(0);
   };
 
-  const openEditor = () => {
-    setField('name');
-    setNewValue(name);
+  const openDashboard = () => {
+    const currentRole = authRole ?? getAccountRole(profile);
+    navigation.replace(
+      currentRole === 'volunteer'
+        ? 'VolunteerDashboard'
+        : currentRole === 'admin'
+        ? 'AdminDashboard'
+        : 'UserDashboard',
+    );
+  };
+
+  const openSecondaryScreen = () => {
+    const currentRole = authRole ?? getAccountRole(profile);
+    navigation.navigate(
+      currentRole === 'volunteer'
+        ? 'VolunteerRequests'
+        : currentRole === 'admin'
+        ? 'AdminDashboard'
+        : 'UserDonation',
+    );
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch (error) {
+      Alert.alert(
+        'Signed out locally',
+        error instanceof Error
+          ? error.message
+          : 'The server could not be reached, but your local session was cleared.',
+      );
+    } finally {
+      navigation.replace('Login');
+    }
+  };
+
+  const openEditorFor = (nextField: ProfileField) => {
+    setField(nextField);
+    setNewValue(
+      nextField === 'name'
+        ? name
+        : nextField === 'email'
+        ? email
+        : avatar,
+    );
     setVerifiedValue('');
     setModalError('');
     clearConfirmation();
     setIsEditOpen(true);
   };
+
+  const openEditor = () => openEditorFor('name');
 
   const closeEditor = () => {
     setIsEditOpen(false);
@@ -382,7 +442,7 @@ export default function UserProfile() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back to dashboard"
-          onPress={() => navigation.goBack()}
+          onPress={openDashboard}
           style={styles.headerButton}
         >
           <MaterialDesignIcons name="arrow-left" size={22} color="#173F32" />
@@ -459,9 +519,9 @@ export default function UserProfile() {
                   color="#899187"
                 />
                 <Text style={styles.memberText}>{joinedDate}</Text>
-                {role ? (
+                {profileRole ? (
                   <View style={styles.rolePill}>
-                    <Text style={styles.roleText}>{role}</Text>
+                    <Text style={styles.roleText}>{profileRole}</Text>
                   </View>
                 ) : null}
               </View>
@@ -523,7 +583,11 @@ export default function UserProfile() {
                   </Text>
                 </View>
               </View>
-              <View style={styles.detailRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => openEditorFor('name')}
+                style={styles.detailRow}
+              >
                 <MaterialDesignIcons
                   name="account-outline"
                   size={18}
@@ -540,9 +604,13 @@ export default function UserProfile() {
                   size={20}
                   color="#B0B5AC"
                 />
-              </View>
+              </Pressable>
               <View style={styles.divider} />
-              <View style={styles.detailRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => openEditorFor('email')}
+                style={styles.detailRow}
+              >
                 <MaterialDesignIcons
                   name="email-outline"
                   size={18}
@@ -559,7 +627,7 @@ export default function UserProfile() {
                   size={20}
                   color="#B0B5AC"
                 />
-              </View>
+              </Pressable>
             </View>
 
             <View style={styles.historyCard}>
@@ -622,13 +690,24 @@ export default function UserProfile() {
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => navigation.navigate('UserDonation')}
+              onPress={openSecondaryScreen}
               style={styles.postButton}
             >
               <MaterialDesignIcons name="plus" size={20} color="#FFFFFF" />
               <Text style={styles.postButtonText}>
-                Share food with your community
+                {authRole === 'volunteer'
+                  ? 'Browse nearby pickup requests'
+                  : authRole === 'admin'
+                  ? 'Open admin dashboard'
+                  : 'Share food with your community'}
               </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleLogout}
+              style={styles.logoutButton}
+            >
+              <Text style={styles.logoutButtonText}>Log out</Text>
             </Pressable>
           </>
         ) : null}

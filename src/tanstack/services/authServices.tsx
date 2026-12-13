@@ -44,7 +44,7 @@ export const getAuthToken = (response: unknown): string | null => {
   return null;
 };
 
-export type AccountRole = 'volunteer' | 'donor' | null;
+export type AccountRole = 'volunteer' | 'donor' | 'admin' | null;
 export type VolunteerReviewState =
   | 'pending'
   | 'approved'
@@ -61,9 +61,27 @@ export const getAccountRole = (profile: unknown): AccountRole => {
       if (normalizedRole === 'volunteer') {
         return 'volunteer';
       }
+      if (normalizedRole === 'admin') {
+        return 'admin';
+      }
       if (normalizedRole === 'donor' || normalizedRole === 'user') {
         return 'donor';
       }
+    }
+  }
+  return null;
+};
+
+export const getAuthUser = (
+  response: unknown,
+): Record<string, unknown> | null => {
+  for (const record of nestedRecords(response)) {
+    const hasIdentity = Object.entries(record).some(([key, value]) =>
+      ['_id', 'id', 'userId', 'donorId'].includes(key.toLowerCase()) &&
+      (typeof value === 'string' || typeof value === 'number'),
+    );
+    if (hasIdentity) {
+      return record;
     }
   }
   return null;
@@ -142,16 +160,30 @@ export async function requestJson(
   options: RequestInit = {},
 ): Promise<unknown> {
   const controller = new AbortController();
+  const externalSignal = options.signal;
+  const abortFromExternalSignal = () => controller.abort();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  if (externalSignal?.aborted) {
+    controller.abort();
+  } else {
+    externalSignal?.addEventListener('abort', abortFromExternalSignal, {
+      once: true,
+    });
+  }
 
   try {
     let response: Response;
     try {
       response = await fetch(`${API_BASE_URL}${path}`, {
         ...options,
+        credentials: options.credentials ?? 'include',
         signal: controller.signal,
       });
     } catch (error) {
+      if (externalSignal?.aborted) {
+        throw error;
+      }
       if (error instanceof Error && error.name === 'AbortError') {
         throw new Error(
           'The server is taking longer than expected to respond. Please try again.',
@@ -196,6 +228,13 @@ export async function requestJson(
 
     return result;
   } catch (error) {
+    if (
+      externalSignal?.aborted &&
+      error instanceof Error &&
+      error.name === 'AbortError'
+    ) {
+      throw error;
+    }
     if (error instanceof Error && error.name === 'AbortError') {
       throw new Error(
         'The server is taking longer than expected to respond. Please try again.',
@@ -208,6 +247,7 @@ export async function requestJson(
     }
     throw error;
   } finally {
+    externalSignal?.removeEventListener('abort', abortFromExternalSignal);
     clearTimeout(timeout);
   }
 }
@@ -228,5 +268,11 @@ export const authService = {
         ...registration,
         role: registration.role === 'Donor' ? 'user' : 'volunteer',
       }),
+    }),
+
+  logout: (token?: string): Promise<unknown> =>
+    requestJson('/api/auth/logout', {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     }),
 };

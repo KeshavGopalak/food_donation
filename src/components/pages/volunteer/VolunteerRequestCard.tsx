@@ -91,11 +91,17 @@ export default function VolunteerRequestCard({
   index,
   onAccept,
   isAccepting = false,
+  onComplete,
+  onSelect,
+  isSelected = false,
 }: {
   request: VolunteerRequest;
   index: number;
   onAccept?: () => void;
   isAccepting?: boolean;
+  onComplete?: () => void;
+  onSelect?: () => void;
+  isSelected?: boolean;
 }) {
   const title =
     getRequestString(request, ['itemName', 'foodType', 'title', 'foodName']) ??
@@ -118,7 +124,7 @@ export default function VolunteerRequestCard({
   const unit = getRequestString(request, ['unit']);
   const status =
     getRequestString(request, ['status', 'donationStatus', 'requestStatus']) ??
-    'Available';
+    'Status unavailable';
   const isAccepted = [
     'accepted',
     'pending pickup',
@@ -128,12 +134,20 @@ export default function VolunteerRequestCard({
   const isComplete = ['completed', 'complete', 'delivered'].includes(
     status.toLowerCase(),
   );
+  const canAccept =
+    status.toLowerCase() === 'verified' && Boolean(onAccept);
   const statusColor = isAccepted || isComplete ? '#26734D' : '#8C6819';
   const statusBackground = isAccepted || isComplete ? '#E2EDDF' : '#F6E7B8';
   const description = getRequestString(request, ['description', 'notes']);
 
+  const canComplete = isAccepted && !isComplete && Boolean(onComplete);
+
   return (
-    <View style={styles.requestCard}>
+    <Pressable
+      style={[styles.requestCard, isSelected && styles.selectedRequestCard]}
+      onPress={onSelect}
+      accessibilityRole={onSelect ? 'button' : undefined}
+    >
       <View style={styles.requestHeader}>
         <View style={styles.requestIcon}>
           <MaterialDesignIcons
@@ -188,14 +202,14 @@ export default function VolunteerRequestCard({
         ) : null}
       </View>
 
-      {onAccept ? (
+      {onAccept && !canComplete ? (
         <Pressable
           style={[
             styles.acceptButton,
-            (isAccepted || isComplete || isAccepting) &&
+            (!canAccept || isAccepted || isComplete || isAccepting) &&
               styles.acceptButtonDisabled,
           ]}
-          disabled={isAccepted || isComplete || isAccepting}
+          disabled={!canAccept || isAccepted || isComplete || isAccepting}
           onPress={onAccept}
           accessibilityRole="button"
           accessibilityLabel={`Accept ${title}`}
@@ -204,12 +218,31 @@ export default function VolunteerRequestCard({
             <Text style={styles.acceptButtonText}>Accepting...</Text>
           ) : (
             <Text style={styles.acceptButtonText}>
-              {isAccepted || isComplete ? 'Request Accepted' : 'Accept Request'}
+              {isAccepted || isComplete
+                ? 'Request Accepted'
+                : canAccept
+                ? 'Accept Request'
+                : 'Status unavailable'}
             </Text>
           )}
         </Pressable>
       ) : null}
-    </View>
+      {canComplete ? (
+        <Pressable
+          style={[
+            styles.acceptButton,
+            isAccepting && styles.acceptButtonDisabled,
+          ]}
+          disabled={isAccepting}
+          onPress={onComplete}
+          accessibilityRole="button"
+        >
+          <Text style={styles.acceptButtonText}>
+            {isAccepting ? 'Confirming...' : 'Confirm Delivery'}
+          </Text>
+        </Pressable>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -226,6 +259,10 @@ const styles = {
     shadowRadius: 7,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
+  },
+  selectedRequestCard: {
+    borderColor: '#26734D',
+    borderWidth: 2,
   },
   requestHeader: {
     flexDirection: 'row' as const,

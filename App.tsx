@@ -19,6 +19,7 @@ import UserDonation from './src/components/pages/userdb/UserDonation.tsx';
 import UserProfile from './src/components/pages/userdb/UserProfile.tsx';
 import VolunteerDashboard from './src/components/pages/volunteer/VolunteerDashboard.tsx';
 import VolunteerRequests from './src/components/pages/volunteer/VolunteerRequests.tsx';
+import AdminDashboard from './src/components/pages/admin/AdminDashboard.tsx';
 import { AuthProvider } from './src/tanstack/auth/AuthContext';
 const RootStack = createNativeStackNavigator({
   screens: {
@@ -71,8 +72,17 @@ const RootStack = createNativeStackNavigator({
       },
     },
     UserProfile: {
-      screen: UserProfile
-    }
+      screen: UserProfile,
+      options: {
+        headerShown: false,
+      },
+    },
+    AdminDashboard: {
+      screen: AdminDashboard,
+      options: {
+        headerShown: false,
+      },
+    },
   },
 });
 

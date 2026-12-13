@@ -260,6 +260,32 @@ const baseStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  locationStatus: {
+    color: '#69766E',
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 4,
+  },
+  locationVerified: {
+    color: '#26734D',
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  locationSuggestion: {
+    color: '#26734D',
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  locationError: {
+    color: '#A33D32',
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 4,
+  },
 
   textInput: {
     flex: 1,
@@ -583,6 +609,49 @@ const baseStyles = StyleSheet.create({
     padding: 16,
     borderRadius: 17,
     backgroundColor: '#E9EEE2',
+  },
+  nearbySection: {
+    padding: 16,
+    borderRadius: 17,
+    backgroundColor: '#FFFEFB',
+    borderWidth: 1,
+    borderColor: '#E8E5DC',
+  },
+  nearbyStatus: {
+    color: '#69766E',
+    fontSize: 11,
+    lineHeight: 16,
+    paddingVertical: 8,
+  },
+  nearbyError: {
+    color: '#A33D32',
+    fontSize: 11,
+    lineHeight: 16,
+    paddingVertical: 8,
+  },
+  nearbyPagination: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  nearbyPageButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 9,
+    backgroundColor: '#E2EDDF',
+  },
+  nearbyPageButtonDisabled: {
+    opacity: 0.45,
+  },
+  nearbyPageButtonText: {
+    color: '#26734D',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  nearbyPageLabel: {
+    color: '#69766E',
+    fontSize: 11,
   },
 
   trackingNoteCopy: {
