@@ -1,8 +1,6 @@
 import React, {
   useCallback,
   useEffect,
-  useMemo,
-  useRef,
   useState,
 } from 'react';
 import {
@@ -16,7 +14,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import MapView, { Marker, Region, UrlTile } from 'react-native-maps';
 import MaterialDesignIcons from '@react-native-vector-icons/material-design-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -34,43 +31,6 @@ type Navigation = NativeStackNavigationProp<
   'VolunteerRequests'
 >;
 
-type MapMarker = {
-  id: string;
-  lat: number;
-  lng: number;
-  title: string;
-  location: string;
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function getMapMarkers(requests: VolunteerRequest[]): MapMarker[] {
-  return requests.flatMap((request, index) => {
-    const coordinates = request.pickupCoordinates;
-    if (!isRecord(coordinates)) {
-      return [];
-    }
-    const lat = coordinates.lat;
-    const lng = coordinates.lng;
-    const id =
-      getRequestString(request, ['_id', 'id', 'donationId', 'requestId']) ??
-      `request-${index}`;
-    const title =
-      getRequestString(request, ['itemName', 'foodType', 'title']) ??
-      'Food pickup';
-    const location =
-      getRequestString(request, ['pickupLocation', 'location']) ??
-      'Pickup location not provided';
-    return typeof lat === 'number' &&
-      typeof lng === 'number' &&
-      Number.isFinite(lat) &&
-      Number.isFinite(lng)
-      ? [{ id, lat, lng, title, location }]
-      : [];
-  });
-}
-
 export default function VolunteerRequests() {
   const navigation = useNavigation<Navigation>();
   const { token, role, isReady } = useAuth();
@@ -80,9 +40,7 @@ export default function VolunteerRequests() {
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [requestPage, setRequestPage] = useState(1);
   const [errorMessage, setErrorMessage] = useState('');
-  const [mapLoading, setMapLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const mapRef = useRef<MapView>(null);
 
   useEffect(() => {
     if (isReady && role !== 'volunteer') {
@@ -214,7 +172,6 @@ export default function VolunteerRequests() {
     errorMessage.toLowerCase().includes('access') ||
     errorMessage.toLowerCase().includes('permission') ||
     errorMessage.includes('(403)');
-  const mapMarkers = useMemo(() => getMapMarkers(requests), [requests]);
   const requestPageCount = Math.max(
     1,
     Math.ceil(requests.length / 5),
@@ -227,59 +184,42 @@ export default function VolunteerRequests() {
   useEffect(() => {
     setRequestPage(page => Math.min(page, requestPageCount));
   }, [requestPageCount]);
-  const selectedMarker =
-    mapMarkers.find(marker => marker.id === selectedId) ?? mapMarkers[0];
-  const initialRegion: Region = {
-    latitude: selectedMarker?.lat ?? 43.6532,
-    longitude: selectedMarker?.lng ?? -79.3832,
-    latitudeDelta: 0.22,
-    longitudeDelta: 0.22,
-  };
 
   useEffect(() => {
-    if (!selectedId && mapMarkers.length > 0) {
-      setSelectedId(mapMarkers[0].id);
+    if (!selectedId && requests.length > 0) {
+      setSelectedId(
+        getRequestString(requests[0], [
+          '_id',
+          'id',
+          'donationId',
+          'requestId',
+        ]) ?? null,
+      );
     } else if (
       selectedId &&
-      !mapMarkers.some(marker => marker.id === selectedId)
+      !requests.some(
+        request =>
+          getRequestString(request, [
+            '_id',
+            'id',
+            'donationId',
+            'requestId',
+          ]) === selectedId,
+      )
     ) {
-      setSelectedId(mapMarkers[0]?.id ?? null);
+      setSelectedId(
+        getRequestString(requests[0], [
+          '_id',
+          'id',
+          'donationId',
+          'requestId',
+        ]) ?? null,
+      );
     }
-  }, [mapMarkers, selectedId]);
+  }, [requests, selectedId]);
 
   const selectRequest = (requestId: string) => {
     setSelectedId(requestId);
-    const marker = mapMarkers.find(item => item.id === requestId);
-    if (marker) {
-      mapRef.current?.animateToRegion(
-        {
-          latitude: marker.lat,
-          longitude: marker.lng,
-          latitudeDelta: 0.08,
-          longitudeDelta: 0.08,
-        },
-        300,
-      );
-    }
-  };
-
-  const showAll = () => {
-    if (mapMarkers.length === 1) {
-      selectRequest(mapMarkers[0].id);
-      return;
-    }
-    if (mapMarkers.length > 1) {
-      mapRef.current?.fitToCoordinates(
-        mapMarkers.map(marker => ({
-          latitude: marker.lat,
-          longitude: marker.lng,
-        })),
-        {
-          edgePadding: { top: 55, right: 55, bottom: 55, left: 55 },
-          animated: true,
-        },
-      );
-    }
   };
 
   return (
@@ -362,13 +302,13 @@ export default function VolunteerRequests() {
         <View style={styles.mapCard}>
           <View style={styles.mapHeader}>
             <View>
-              <Text style={styles.mapTitle}>Pickup map</Text>
+              <Text style={styles.mapTitle}>Pickup locations</Text>
               <Text style={styles.mapSubtitle}>
-                {mapMarkers.length
-                  ? `${mapMarkers.length} pickup ${
-                      mapMarkers.length === 1 ? 'location' : 'locations'
-                    }`
-                  : 'Map centered on Toronto'}
+                {requests.length
+                  ? `${requests.length} ${
+                      requests.length === 1 ? 'location' : 'locations'
+                    } available`
+                  : 'No pickup locations available'}
               </Text>
             </View>
             <MaterialDesignIcons
@@ -377,65 +317,47 @@ export default function VolunteerRequests() {
               color="#00805A"
             />
           </View>
-          <View style={styles.mapContainer}>
-            {mapLoading ? (
-              <View style={styles.mapLoading}>
-                <ActivityIndicator size="small" color="#00805A" />
-              </View>
-            ) : null}
-            <MapView
-              ref={mapRef}
-              style={styles.map}
-              initialRegion={initialRegion}
-              mapType="none"
-              showsCompass
-              showsScale
-              onMapReady={() => setMapLoading(false)}
-            >
-              <UrlTile
-                urlTemplate="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                maximumZ={19}
-                flipY={false}
-              />
-              {mapMarkers.map(marker => (
-                <Marker
-                  key={marker.id}
-                  coordinate={{
-                    latitude: marker.lat,
-                    longitude: marker.lng,
-                  }}
-                  pinColor={
-                    selectedId === marker.id ? '#B65C20' : '#26734D'
+          {requests.length ? (
+            requestItems.map((request, index) => {
+              const requestId = getRequestString(request, [
+                '_id',
+                'id',
+                'donationId',
+                'requestId',
+              ]);
+              const location =
+                getRequestString(request, ['pickupLocation', 'location']) ??
+                'Pickup location not provided';
+              return (
+                <Pressable
+                  key={requestId ?? `location-${index}`}
+                  style={[
+                    styles.locationRow,
+                    selectedId === requestId && styles.locationRowSelected,
+                  ]}
+                  onPress={() =>
+                    requestId ? selectRequest(requestId) : undefined
                   }
-                  title={marker.title}
-                  description={marker.location}
-                  onPress={() => selectRequest(marker.id)}
-                />
-              ))}
-            </MapView>
-            <Text style={styles.mapAttribution}>
-              © OpenStreetMap contributors
-            </Text>
-          </View>
-          {selectedMarker ? (
-            <View style={styles.selectedDetails}>
-              <Text style={styles.selectedTitle}>{selectedMarker.title}</Text>
-              <Text style={styles.selectedLocation}>
-                {selectedMarker.location}
+                  accessibilityRole="button"
+                >
+                  <MaterialDesignIcons
+                    name="map-marker-outline"
+                    size={16}
+                    color="#00805A"
+                  />
+                  <Text style={styles.locationText} numberOfLines={2}>
+                    {location}
+                  </Text>
+                </Pressable>
+              );
+            })
+          ) : (
+            <View style={styles.locationEmpty}>
+              <Text style={styles.locationText}>
+                Locations will appear when pickup requests are available.
               </Text>
             </View>
-          ) : null}
-          <Pressable
-            style={[
-              styles.showAllButton,
-              mapMarkers.length === 0 && styles.showAllButtonDisabled,
-            ]}
-            disabled={mapMarkers.length === 0}
-            onPress={showAll}
-            accessibilityRole="button"
-          >
-            <Text style={styles.showAllButtonText}>Show all donations</Text>
-          </Pressable>
+          )}
         </View>
 
         {errorMessage ? (
@@ -666,69 +588,28 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 3,
   },
-  mapContainer: {
-    height: 250,
-    overflow: 'hidden',
-    borderRadius: 10,
-    backgroundColor: '#E9EEE9',
-  },
-  map: {
-    flex: 1,
-    backgroundColor: '#E9EEE9',
-  },
-  mapLoading: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
+  locationRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1,
-  },
-  mapAttribution: {
-    position: 'absolute',
-    right: 6,
-    bottom: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.86)',
-    color: '#68736F',
-    fontSize: 8,
-  },
-  selectedDetails: {
-    marginTop: 10,
-    padding: 10,
+    gap: 7,
+    minHeight: 38,
+    marginTop: 7,
+    paddingHorizontal: 9,
     borderRadius: 9,
     backgroundColor: '#F7F5EF',
   },
-  selectedTitle: {
-    color: '#293430',
-    fontSize: 12,
-    fontWeight: '800',
+  locationRowSelected: {
+    borderWidth: 1,
+    borderColor: '#26734D',
   },
-  selectedLocation: {
+  locationText: {
+    flex: 1,
     color: '#68736F',
     fontSize: 10,
     lineHeight: 15,
-    marginTop: 3,
   },
-  showAllButton: {
-    height: 38,
-    marginTop: 10,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#E0F5EC',
-  },
-  showAllButtonDisabled: {
-    opacity: 0.5,
-  },
-  showAllButtonText: {
-    color: '#007B54',
-    fontSize: 11,
-    fontWeight: '800',
+  locationEmpty: {
+    paddingVertical: 10,
   },
   pageTab: {
     minHeight: 38,

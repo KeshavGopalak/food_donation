@@ -84,7 +84,8 @@ export default function Register() {
         throw error;
       }
 
-      const profileRole = getAccountRole(profile);
+      const profileRole =
+        getAccountRole(profile) ?? getAccountRole(registrationResponse);
       await setToken(token, profileRole, getAuthUser(profile));
       if (
         getVolunteerReviewState(registrationResponse) === 'pending' ||
